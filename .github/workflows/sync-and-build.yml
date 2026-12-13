@@ -2,7 +2,7 @@ name: Sync, Build, Release & Upload
 
 on:
   schedule:
-    - cron: '0 6,18 * * *' # 06:00 und 18:00 UTC (= 07:00/19:00 MEZ, 08:00/20:00 MESZ)
+    - cron: '0 4 * * *' # 04:00 UTC (= 05:00 MEZ, 06:00 MESZ)
   workflow_dispatch:
     inputs:
       branch_name:
@@ -92,6 +92,20 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      # Rust-Targets für den nativen AIMI-ML-Kernel (libaimi_kernel.so).
+      # Rust (rustup/cargo) und das Android NDK sind auf dem GitHub-Runner vorinstalliert,
+      # es fehlen nur die Android-Targets. Branches ohne Rust-Kernel ignorieren das einfach.
+      - name: Add Rust Android targets for AIMI ML kernel
+        run: |
+          if command -v rustup >/dev/null 2>&1; then
+            rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+            rustc --version
+            cargo --version
+          else
+            echo "::error::rustup nicht gefunden: die APK hätte keinen AIMI-ML-Kernel"
+            exit 1
+          fi
+
       - name: Decode keystore
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > monkeystore.jks
@@ -151,6 +165,23 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$FINAL_APK"
 
           echo "apk_file=$FINAL_APK" >> $GITHUB_OUTPUT
+
+      # Prüft, ob der Rust-Kernel in der APK gelandet ist (nur für Branches mit Rust-Kernel).
+      - name: Check AIMI ML kernel in APK
+        run: |
+          APK="${{ steps.sign.outputs.apk_file }}"
+          if [ ! -d rust/aimi-ml ]; then
+            echo "Branch hat keinen Rust-Kernel, Prüfung übersprungen."
+            exit 0
+          fi
+          echo "Enthaltene Kernel-Bibliotheken:"
+          unzip -l "$APK" | grep 'libaimi_kernel.so' || true
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            if ! unzip -l "$APK" | grep -q "lib/$ABI/libaimi_kernel.so"; then
+              echo "::error::libaimi_kernel.so fehlt für $ABI"
+              exit 1
+            fi
+          done
 
       - name: Rename APK & Generate Tag Info
         id: prepare_assets
