@@ -8,7 +8,7 @@ on:
       branch_name:
         description: 'Branch'
         required: true
-        default: 'kmp-aimi-migration-study'
+        default: 'dev_OAPSAIMI'
         type: string
 
 permissions:
@@ -16,7 +16,7 @@ permissions:
   actions: write  # Für das Löschen alter Runs
 
 env:
-  BUILD_BRANCH: ${{ inputs.branch_name || 'kmp-aimi-migration-study' }}
+  BUILD_BRANCH: ${{ inputs.branch_name || 'dev_OAPSAIMI' }}
   UPSTREAM_REPO: https://github.com/MTR93600/OpenApsAIMI.git
 
 jobs:
