@@ -2,7 +2,7 @@ name: Sync, Build, Release & Upload
 
 on:
   schedule:
-    - cron: '0 4 * * *' # 04:00 UTC (= 05:00 MEZ, 06:00 MESZ)
+    - cron: '0 6,18 * * *' # 06:00 und 18:00 UTC (= 07:00/19:00 MEZ, 08:00/20:00 MESZ)
   workflow_dispatch:
     inputs:
       branch_name:
@@ -33,6 +33,10 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GH_PAT }} # Dein PAT für Git-Operationen
 
+      # Die Branches im Fork sind reine Spiegel des Originals (keine eigenen Änderungen,
+      # der Workflow liegt im Default-Branch). Deshalb wird nicht gemergt, sondern der
+      # Upstream-Stand 1:1 übernommen. Das funktioniert auch, wenn der Entwickler die
+      # Historie umgeschrieben (force-push) hat.
       - name: Sync with Upstream
         id: sync
         run: |
@@ -61,16 +65,16 @@ jobs:
 
           git checkout -B "$BRANCH" "origin/$BRANCH"
 
-          # Prüft, ob der Upstream-Stand bereits enthalten ist.
-          # Robuster als ein reiner SHA-Vergleich, falls der Fork-Branch
-          # eigene Commits (z. B. Merge-Commits) enthält.
-          if git merge-base --is-ancestor "upstream/$BRANCH" HEAD; then
+          UPSTREAM_COMMIT=$(git rev-parse "upstream/$BRANCH")
+          LOCAL_COMMIT=$(git rev-parse HEAD)
+
+          if [ "$UPSTREAM_COMMIT" = "$LOCAL_COMMIT" ]; then
             echo "No updates."
             echo "has_changes=false" >> $GITHUB_OUTPUT
           else
-            echo "Updates found. Merging..."
-            git merge "upstream/$BRANCH" --no-edit --allow-unrelated-histories
-            git push origin "$BRANCH"
+            echo "Updates found. Übernehme Upstream-Stand $UPSTREAM_COMMIT..."
+            git reset --hard "upstream/$BRANCH"
+            git push --force-with-lease origin "$BRANCH"
             echo "has_changes=true" >> $GITHUB_OUTPUT
           fi
 
@@ -123,7 +127,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
       # Signiert die APK selbst, falls das Build-Skript des Branches
-      # keine Signing-Konfiguration enthält (z. B. kmp-aimi-migration-study).
+      # keine Signing-Konfiguration enthält.
       - name: Sign APK if needed
         id: sign
         env:
