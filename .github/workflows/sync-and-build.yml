@@ -33,6 +33,22 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GH_PAT }} # Dein PAT für Git-Operationen
 
+      # Deaktiviert alle Workflows, die mit dem Code des Originals in den Fork kommen
+      # (Unit tests, iOS CI, ...). Sie würden sonst bei jedem Sync-Push laufen und
+      # Mails wie "All jobs were skipped" erzeugen. Nur dieser Workflow bleibt aktiv.
+      - name: Disable upstream workflows in fork
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWN_WORKFLOW: ${{ github.workflow }}
+        run: |
+          gh workflow list --repo "$GITHUB_REPOSITORY" --all --limit 200 --json id,name,state \
+            --jq '.[] | select(.state == "active" and .name != env.OWN_WORKFLOW) | "\(.id)\t\(.name)"' \
+          | while IFS=$'\t' read ID NAME; do
+              [ -z "$ID" ] && continue
+              echo "Deaktiviere Workflow: $NAME"
+              gh workflow disable "$ID" --repo "$GITHUB_REPOSITORY"
+            done
+
       # Die Branches im Fork sind reine Spiegel des Originals (keine eigenen Änderungen,
       # der Workflow liegt im Default-Branch). Deshalb wird nicht gemergt, sondern der
       # Upstream-Stand 1:1 übernommen. Das funktioniert auch, wenn der Entwickler die
